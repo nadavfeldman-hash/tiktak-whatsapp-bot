@@ -1056,51 +1056,18 @@ async function fetchSessionsPaged(from, to) {
   return all;
 }
 
-// A month of sessions is a few thousand records, and asking for it in one go
-// tends to come back truncated - so it is fetched a week at a time.
+// 29/11 Nadav: this used to be built from a 35-day page-by-page pull of BOOKED classes (Arbox's shape), which
+// missed anyone who walked in and trained without booking through the app, and whose "still coming" half only
+// looked from tomorrow - so a same-day booking did not protect someone from being told we miss them. One live
+// query to our own door-scan table (tiktak-league's /api/hooks/attendance) replaces all of that: real-time,
+// does not depend on whether booking was used at all, and today already shows up the instant someone scans in -
+// no separate "check today again, it moved on" step needed, because this single query already runs last and
+// fresh, immediately before anybody is written to.
 async function attendancePicture() {
-  const day = (n) => {
-    const d = new Date();
-    d.setDate(d.getDate() + n);
-    return d.toISOString().slice(0, 10);
-  };
-
-  const past = [];
-  for (let i = ABSENCE_LOOKBACK_DAYS; i > 0; i -= 7) {
-    past.push(...(await fetchSessionsPaged(day(-i), day(-Math.max(i - 7, 0)))));
-  }
-
-  const lastSeen = new Map();
-  const people = new Map();
-  for (const session of past) {
-    for (const r of session.registration_Details || []) {
-      // A booking counts as having been here, whether or not anybody marked the
-      // check-in.
-      //
-      // This used to require checked_in === 1, which read the field as if it
-      // meant "did not come". It does not: on an ordinary Sunday, fifteen of
-      // forty-one bookings had no check-in against them, and Nadav confirmed
-      // those people trained - nobody had got round to ticking them off. Reading
-      // an unticked box as an absence is what sent "we miss you" to members who
-      // had been in that morning, which is the complaint that started this.
-      //
-      // Booking is the reliable signal here because it is the member's own
-      // action; the check-in is the studio's, and the studio is busy.
-      const id = String(r.user_id);
-      people.set(id, { name: r.full_name, phone: r.phone });
-      if (!lastSeen.has(id) || session.date > lastSeen.get(id)) lastSeen.set(id, session.date);
-    }
-  }
-
-  // Somebody booked into a future session has not drifted away, whatever the
-  // gap since they last came. Writing "we miss you" to a person holding a ticket
-  // for tomorrow morning is what makes a system feel like a machine.
-  const booked = new Set();
-  for (const session of await fetchSessionsPaged(day(1), day(ABSENCE_FUTURE_DAYS))) {
-    for (const r of session.registration_Details || []) booked.add(String(r.user_id));
-  }
-
-  return { lastSeen, people, booked };
+  const r = await arbox.getAttendance();
+  const lastSeen = new Map((r.lastSeen || []).map((x) => [String(x.user_id), x.day]));
+  const booked = new Set((r.bookedFuture || []).map(String)); // booked from today onward, not just "from tomorrow"
+  return { lastSeen, booked };
 }
 
 // Arbox holds a few malformed numbers - a missing country code, a stray
@@ -1130,19 +1097,44 @@ async function checkAbsences() {
   // once per stage rather than once ever.
   const notifiedKeys = new Set(state.notifiedAbsenceKeys || []);
 
-  const { lastSeen, people, booked } = await attendancePicture();
+  // Only people who actually train here now, fetched first so the attendance check below runs last and
+  // freshest (names/phones barely change minute to minute; who scanned in does).
+  //
+  // Nadav caught this: אנפה was in the queue and has no membership at all. The birthday check has always
+  // cross-referenced the member list; this one never did.
+  const activeIds = new Set();
+  const activePhones = new Set();
+  const people = new Map();
+  try {
+    for (const m of await arbox.getAllActiveMembers()) {
+      if (m.user_fk) activeIds.add(String(m.user_fk));
+      if (m.user_id) activeIds.add(String(m.user_id));
+      if (m.id) activeIds.add(String(m.id));
+      const p = String(m.phone || "").replace(/\D/g, "").slice(-9);
+      if (p.length === 9) activePhones.add(p);
+      const id = String(m.user_id || m.user_fk || m.id || "");
+      if (id) people.set(id, { name: m.full_name || [m.first_name, m.last_name].filter(Boolean).join(" "), phone: m.phone });
+    }
+  } catch (e) {
+    events.failure("נעדר מהאימונים", `לא ניתן לאמת מי מתאמן פעיל (${e.message.slice(0, 60)}) - מדלג`);
+    return;
+  }
+  if (activeIds.size === 0 && activePhones.size === 0) {
+    events.failure("נעדר מהאימונים", "רשימת המתאמנים חזרה ריקה - מדלג על הסבב");
+    return;
+  }
+
+  const { lastSeen, booked } = await attendancePicture();
   const today = new Date(new Date().toISOString().slice(0, 10));
 
-  // The dangerous failure here is not an error - errors abort the check and
-  // nobody is written to. It is Arbox answering successfully with less than it
-  // should: a page that comes back empty, a request that quietly truncates. Then
-  // people who trained yesterday are simply missing from the picture, and the
-  // check concludes, correctly given what it can see, that they have stopped
-  // coming. They get "we miss you" the day after their workout.
+  // The dangerous failure here is not an error - errors abort the check and nobody is written to. It is our
+  // own system answering successfully with less than it should: a request that quietly truncates. Then
+  // people who trained yesterday are simply missing from the picture, and the check concludes, correctly
+  // given what it can see, that they have stopped coming. They get "we miss you" the day after their
+  // workout.
   //
-  // Nothing in the data says "this is incomplete", so the only signal available
-  // is that it looks nothing like last time. A third of the gym does not vanish
-  // between two runs.
+  // Nothing in the data says "this is incomplete", so the only signal available is that it looks nothing
+  // like last time. A third of the gym does not vanish between two runs.
   const previous = store.getArboxState().attendanceSample;
   const sample = { attendees: lastSeen.size, at: new Date().toISOString() };
   if (previous && previous.attendees > 20 && sample.attendees < previous.attendees * 0.7) {
@@ -1154,72 +1146,13 @@ async function checkAbsences() {
   }
   store.setArboxState({ attendanceSample: sample });
 
-  // Today, checked immediately before anybody is written to.
-  //
-  // The picture above spans thirty-five days and takes a couple of minutes to
-  // assemble; by the time it is ready, this morning has moved on. Three people
-  // trained at seven and were told at eight that we had not seen them - Elad at
-  // 07:00, Eran at 07:10, Michal at 07:30, all messaged at 08:00. Nothing was
-  // wrong with the absence logic; the data it was reading was simply an hour old.
-  //
-  // This is one request for one day, asked last, so it sees the morning as it
-  // actually is. Somebody already booked into a session later today is skipped
-  // for the same reason: they have not stopped coming, they are coming tonight.
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const activeToday = new Set();
-  try {
-    for (const session of await fetchSessionsPaged(todayStr, todayStr)) {
-      for (const r of session.registration_Details || []) {
-        activeToday.add(String(r.user_id));
-      }
-    }
-  } catch (e) {
-    // Without today's picture we cannot tell who has just trained, and the cost
-    // of guessing wrong is telling somebody we miss them an hour after they
-    // left. Better to say nothing this cycle.
-    events.failure("נעדר מהאימונים", `לא ניתן לבדוק את היום הנוכחי (${e.message.slice(0, 60)}) - מדלג`);
-    return;
-  }
-
-  // Only people who actually train here now.
-  //
-  // The attendance picture is built from the registrations on past sessions, so
-  // it contains everybody who ever booked one: members who left, a trial visitor
-  // from four weeks ago, somebody whose membership lapsed in the spring. None of
-  // them are "absent" - they are gone, and telling a stranger we miss them is
-  // worse than saying nothing.
-  //
-  // Nadav caught this: אנפה was in the queue and has no membership at all. The
-  // birthday check has always cross-referenced the member list; this one never
-  // did.
-  const activeIds = new Set();
-  const activePhones = new Set();
-  try {
-    for (const m of await arbox.getAllActiveMembers()) {
-      if (m.user_fk) activeIds.add(String(m.user_fk));
-      if (m.user_id) activeIds.add(String(m.user_id));
-      if (m.id) activeIds.add(String(m.id));
-      const p = String(m.phone || "").replace(/\D/g, "").slice(-9);
-      if (p.length === 9) activePhones.add(p);
-    }
-  } catch (e) {
-    events.failure("נעדר מהאימונים", `לא ניתן לאמת מי מתאמן פעיל (${e.message.slice(0, 60)}) - מדלג`);
-    return;
-  }
-  if (activeIds.size === 0 && activePhones.size === 0) {
-    events.failure("נעדר מהאימונים", "רשימת המתאמנים חזרה ריקה - מדלג על הסבב");
-    return;
-  }
-
   // Everyone currently mid-absence, and which stage they are in.
   const due = [];
   for (const [id, date] of lastSeen) {
     const daysAgo = daysAbsentExcludingSaturday(new Date(date), today);
     const stage = absenceStage(daysAgo);
     if (stage === null) continue;
-    if (booked.has(id)) continue;
-    // Trained or booked today - whatever the thirty-five-day picture says.
-    if (activeToday.has(id)) continue;
+    if (booked.has(id)) continue; // holding a ticket for today or later - not drifting away
     const person = people.get(id) || {};
     const phone = usablePhone(person.phone);
     if (!phone) continue;

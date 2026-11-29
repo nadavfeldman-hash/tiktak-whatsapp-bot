@@ -860,23 +860,30 @@ test("a message held for quiet hours is held, not lost", async () => {
 test("somebody who trained this morning is not told we miss them", async () => {
   // Three people trained at seven and were told at eight that we had not seen
   // them - Elad at 07:00, Eran at 07:10, Michal at 07:30, all messaged at 08:00.
-  // Nothing was wrong with the absence logic: the picture it reads spans
-  // thirty-five days and takes minutes to assemble, so by the time it was ready
-  // the morning had moved on without it.
+  // That first fix (29/11) added a same-day "activeToday" recheck on top of a
+  // 35-day picture built from BOOKED classes. It still missed a walk-in who
+  // trained without booking, and its "still coming" half only looked from
+  // tomorrow - so someone who booked later TODAY was not protected either.
   //
-  // Today is now checked last, in one request for one day, immediately before
-  // anybody is written to.
-  const src = fs.readFileSync(path.join(__dirname, "..", "src", "arbox-monitor.js"), "utf8");
-  const start = src.indexOf("async function checkAbsences");
-  const check = src.slice(start, src.indexOf("\n}", start));
-  assert.ok(check.includes("activeToday"), "today must be looked at separately");
-  assert.ok(check.includes("activeToday.has(id)"), "and anyone in it must be skipped");
-  // The order matters: the day query has to come after the long one, or it is
-  // just as stale as the picture it is correcting.
+  // 29/11, second pass: the picture itself is now one live query to our own
+  // door-scan table (arbox.getAttendance, "/api/hooks/attendance"), asked last,
+  // right before anybody is written to - so today's scan is already in it, no
+  // separate same-day recheck needed, and it does not depend on booking at all.
+  const monitor = fs.readFileSync(path.join(__dirname, "..", "src", "arbox-monitor.js"), "utf8");
+  const start = monitor.indexOf("async function checkAbsences");
+  const check = monitor.slice(start, monitor.indexOf("\n}", start));
+  assert.ok(check.includes("getAllActiveMembers"), "the member list must be fetched");
+  assert.ok(check.includes("attendancePicture"), "and the attendance picture too");
+  // The order matters: attendance must be asked after the member list, so it is
+  // the freshest thing read, not stale by the time anybody is written to.
   assert.ok(
-    check.indexOf("activeToday") > check.indexOf("attendancePicture"),
-    "and it must be asked last, not with the rest"
+    check.indexOf("getAllActiveMembers") < check.indexOf("attendancePicture"),
+    "attendance must be asked last, not with the rest"
   );
+
+  const arboxSrc = fs.readFileSync(path.join(__dirname, "..", "src", "arbox.js"), "utf8");
+  assert.ok(arboxSrc.includes("getAttendance"), "attendance must come from our own system");
+  assert.ok(arboxSrc.includes("/api/hooks/attendance"), "via the real door-scan hook, not Arbox");
 });
 
 test("a proposal waits and sends nothing", async () => {

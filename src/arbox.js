@@ -108,6 +108,12 @@ async function getAllActiveMembers() {
   return (await ours("/api/hooks/members")).data || [];
 }
 
+// 29/11: real door-scan presence (entrances table), plus who already holds a booking today or later - the
+// absence check's one source of truth, replacing the old booked-classes-only picture.
+async function getAttendance() {
+  return ours("/api/hooks/attendance");
+}
+
 async function getLocations() {
   return { data: [] };
 }
@@ -148,4 +154,5 @@ module.exports = {
   getAllLostLeads,
   getUser,
   getAllActiveMembers,
+  getAttendance,
 };
