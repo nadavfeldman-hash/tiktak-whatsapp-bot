@@ -176,6 +176,8 @@ const ALL_AUTOMATIONS = [
   // off switch, which is what the single global toggle amounted to.
   "החלפת מאמן",
   "תשלום שנכשל",
+  // 6/12: hello to someone who wrote in from a WhatsApp ad (src/adLeads.js); off until the wording is approved
+  "פנייה ממודעת וואטסאפ",
 ];
 
 // Off unless switched on, one at a time, by name.

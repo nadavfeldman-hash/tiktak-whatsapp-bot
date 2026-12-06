@@ -180,6 +180,10 @@ app.post("/webhook", async (req, res) => {
       }
     }
 
+    // A message from a Click-to-WhatsApp ad is a lead: into the CRM whatever the reply switches say
+    // (src/adLeads.js). Not awaited - the rest of the webhook must not wait on the league server.
+    require("./adLeads").handle(req.body).catch((e) => console.error("[ad-lead]", e.message));
+
     incoming = whatsapp.extractIncomingText(req.body);
     if (!incoming) return; // status update or other non-message event
 
