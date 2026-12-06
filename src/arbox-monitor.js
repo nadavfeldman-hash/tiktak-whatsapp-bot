@@ -442,7 +442,9 @@ async function checkNewLeads() {
     // switched on get an automatic welcome. Without this, turning automations on
     // re-messages everyone already in the list - including three leads that had
     // just been written to by hand.
-    if (customerAutomationsEnabled() && lead.phone && isAfterGoLive(lead.created_time)) {
+    // 6/12: someone who wrote in from a WhatsApp ad gets no template here - src/adLeads.js waits and
+    // writes only if nobody (Nadav included) answered them.
+    if (customerAutomationsEnabled() && lead.phone && isAfterGoLive(lead.created_time) && lead.source !== "וואטסאפ") {
       try {
         await queueMessage(lead.phone.replace("+", ""), "new_lead_details_request_v3", [
           lead.first_name || "",

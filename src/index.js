@@ -282,6 +282,8 @@ app.post("/webhook", async (req, res) => {
 
 const port = process.env.PORT || 3000;
 app.listen(port, () => console.log(`WhatsApp bot listening on port ${port}`));
+// WhatsApp-ad leads: the delayed hello, only to someone nobody wrote back to (src/adLeads.js)
+require("./adLeads").start();
 
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
