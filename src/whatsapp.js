@@ -12,16 +12,32 @@ function shadowMode() {
 // The number is hosted by 360dialog (Coexistence onboarding, Aug 2026), so we
 // send through their gateway rather than Graph. Same JSON payloads, different
 // base URL and auth header. Falls back to Graph if D360_API_KEY isn't set.
+//
+// 6/12/2026: moving to Kapso (no €49/month). Kapso is a Meta Cloud API proxy - the
+// same JSON, forwarded to Meta byte for byte - so only the URL and the key change.
+// It is used only when WA_PROVIDER=kapso AND both Kapso variables are set; until
+// then nothing changes. D360_API_KEY stays set either way: it is also the shared
+// key the bot shows our server (x-bot-key, src/arbox.js).
+function useKapso() {
+  return process.env.WA_PROVIDER === "kapso" && Boolean(process.env.KAPSO_API_KEY && process.env.KAPSO_PHONE_NUMBER_ID);
+}
+
 function useD360() {
-  return Boolean(process.env.D360_API_KEY);
+  return !useKapso() && Boolean(process.env.D360_API_KEY);
+}
+
+function provider() {
+  return useKapso() ? "kapso" : useD360() ? "360dialog" : "graph";
 }
 
 function apiUrl() {
+  if (useKapso()) return `https://api.kapso.ai/meta/whatsapp/v24.0/${process.env.KAPSO_PHONE_NUMBER_ID}/messages`;
   if (useD360()) return "https://waba-v2.360dialog.io/messages";
   return `https://graph.facebook.com/${GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
 }
 
 function authHeaders() {
+  if (useKapso()) return { "X-API-Key": process.env.KAPSO_API_KEY };
   if (useD360()) return { "D360-API-KEY": process.env.D360_API_KEY };
   return { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` };
 }
@@ -305,6 +321,7 @@ module.exports = {
   markAsRead,
   extractIncomingText,
   shadowMode,
+  provider,
   // So the approval queue can decline to list something that would be refused
   // at send time, and the panel never shows work that is not really there.
   wouldSkip: skipReason,

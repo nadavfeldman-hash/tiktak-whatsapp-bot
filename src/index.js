@@ -124,7 +124,7 @@ app.get("/status", (req, res) => {
     weeklySummary: {
       lastRun: store.getArboxState().lastAttendanceTrendCheckDate || null,
     },
-    sendsVia: process.env.D360_API_KEY ? "360dialog" : "graph",
+    sendsVia: require("./whatsapp").provider(),
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || null,
     arboxConfigured: Boolean(process.env.ARBOX_API_KEY),
   });
