@@ -1259,12 +1259,20 @@ async function checkLeadNoResponse() {
   const previousStatuses = state.leadStatusSnapshot || {};
   // 27/11: every lead and the status Nadav set, from TIKTAK's own system only (Arbox is gone). Unreadable =
   // skip the cycle: comparing half the picture would look like a status change (and send) or hide one.
+  // A single 502/timeout from our own server (cold start, brief restart) used to skip the whole minute
+  // and get logged as a failure even though the next tick would have worked fine. One retry, a few
+  // seconds later, absorbs that without hiding a real, sustained outage - which still fails both tries.
   let leads;
   try {
     leads = (await arbox.getReport("leadsInProcessReport")).data || [];
-  } catch (e) {
-    events.failure("שינוי סטטוס ליד", `לא הצלחתי לקרוא את הלידים מהמערכת של TIKTAK (${String(e.message).slice(0, 60)}) - מדלג על הסבב`);
-    return;
+  } catch (e1) {
+    await new Promise((r) => setTimeout(r, 4000));
+    try {
+      leads = (await arbox.getReport("leadsInProcessReport")).data || [];
+    } catch (e2) {
+      events.failure("שינוי סטטוס ליד", `לא הצלחתי לקרוא את הלידים מהמערכת של TIKTAK (${String(e2.message).slice(0, 60)}) - מדלג על הסבב`);
+      return;
+    }
   }
   const currentStatuses = {};
   leads.forEach((l) => {
