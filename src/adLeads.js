@@ -28,6 +28,39 @@ function parse(body) {
   };
 }
 
+// 9/12 Nadav: "כל הודעה חדשה שאני מקבל ... ישר הופך אותו לליד, לא משנה מה" - someone who writes in for the
+// first time without an ad (saw us on Instagram, got the number from a friend) is a lead too. Pure: the
+// first message of a webhook body, ad or not, or null.
+function parseAny(body) {
+  const value = body?.entry?.[0]?.changes?.[0]?.value;
+  const m = value?.messages?.[0];
+  if (!m || !m.from || ["reaction", "system", "unsupported"].includes(m.type)) return null;
+  const contact = (value.contacts || []).find((c) => c.wa_id === m.from) || (value.contacts || [])[0];
+  const ts = Number(m.timestamp);
+  return {
+    phone: String(m.from), name: String(contact?.profile?.name || "").trim(), messageId: String(m.id || ""),
+    adId: "", headline: "", text: m.type === "text" ? String(m.text?.body || "") : "",
+    at: ts ? new Date(ts * 1000).toISOString() : new Date().toISOString(),
+  };
+}
+
+// New = never talked to the bot, nothing ever sent to this phone (Nadav from his phone included), not an
+// active member, not the owner. Read synchronously first, before the bot saves this message.
+const last9 = (p) => String(p || "").replace(/\D/g, "").slice(-9);
+let membersCache = { at: 0, set: null };
+async function memberPhones() {
+  if (membersCache.set && Date.now() - membersCache.at < 10 * 60e3) return membersCache.set;
+  const rows = await require("./arbox").getAllActiveMembers();
+  membersCache = { at: Date.now(), set: new Set(rows.map((r) => last9(r.phone)).filter((x) => x.length === 9)) };
+  return membersCache.set;
+}
+function seenBefore(phone) {
+  if (last9(phone) === last9(process.env.ADMIN_PHONE)) return true;
+  if (require("./store").getConversation(phone).length) return true;
+  try { if (require("./delivery").forPhone(phone).length) return true; } catch {}
+  return false;
+}
+
 function firstName(name) {
   const f = String(name || "").split(/\s+/)[0] || "";
   // a WhatsApp profile name can be anything - emoji, dots, a business; greet only a real word
@@ -47,9 +80,9 @@ async function toCrm(lead, fetchImpl = fetch) {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      lead_id: "wa-" + lead.messageId,
+      lead_id: (lead.direct ? "wa-direct-" : "wa-") + lead.messageId,
       form_id: lead.adId,
-      form_name: "וואטסאפ - מודעה" + (lead.headline ? " · " + lead.headline : ""),
+      form_name: lead.direct ? "וואטסאפ - פנייה ישירה" : "וואטסאפ - מודעה" + (lead.headline ? " · " + lead.headline : ""),
       created_time: lead.at,
       full_name: lead.name || "ליד וואטסאפ",
       phone_number: "+" + lead.phone.replace(/^\+/, ""),
@@ -63,7 +96,7 @@ async function toCrm(lead, fetchImpl = fetch) {
 // Called from the webhook for every incoming message; does nothing unless it came from an ad.
 async function handle(body, deps = {}) {
   const lead = parse(body);
-  if (!lead) return null;
+  if (!lead) return direct(body, deps);
   const events = require("./events");
   let crm = null;
   try {
@@ -80,6 +113,23 @@ async function handle(body, deps = {}) {
   if (!p.some((x) => x.phone === lead.phone)) { p.push({ phone: lead.phone, name: lead.name, at: lead.at, text: lead.text }); writePending(p); }
   console.log(`[ad-lead] ${lead.phone} crm=${JSON.stringify(crm)} hello=waiting`);
   return { lead, crm, waiting: true };
+}
+
+// Not from an ad: a lead only if this is someone new. No delayed hello - the bot answers them as anyone.
+async function direct(body, deps = {}) {
+  const lead = parseAny(body);
+  if (!lead) return null;
+  if ((deps.seenBefore || seenBefore)(lead.phone)) return null;   // sync, before the bot stores this message
+  try { if ((await (deps.memberPhones || memberPhones)()).has(last9(lead.phone))) return null; }
+  catch (e) { console.error("[wa-lead] members", e.message); return null; }   // unsure = no lead
+  lead.direct = true;
+  let crm = null;
+  try {
+    crm = await toCrm(lead, deps.fetch);
+    require("./events").decision({ automation: "פנייה חדשה בוואטסאפ", person: lead.name, phone: lead.phone, outcome: "נכנס ל-CRM", reason: JSON.stringify(crm) });
+  } catch (e) { console.error("[wa-lead] crm", e.message); }
+  console.log(`[wa-lead] ${lead.phone} direct crm=${JSON.stringify(crm)}`);
+  return { lead, crm, direct: true };
 }
 
 // ---- the delayed hello ----------------------------------------------------------------------------
@@ -121,4 +171,4 @@ function tick({ now = new Date(), delivery, on, propose } = {}) {
 let timer = null;
 function start() { if (!timer) timer = setInterval(() => { try { tick(); } catch (e) { console.error("[ad-lead] tick", e.message); } }, 60e3); }
 
-module.exports = { parse, hello, handle, tick, start, answered, AUTOMATION, WAIT_MIN };
+module.exports = { parse, parseAny, hello, handle, tick, start, answered, AUTOMATION, WAIT_MIN };

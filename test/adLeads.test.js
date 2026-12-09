@@ -33,8 +33,18 @@ assert.ok(ad.hello("🔥🔥").startsWith("היי 👋"));
   assert.strictEqual(out.waiting, true);
   await ad.handle(fromAd("wamid.X3", "972549990000"), { fetch: fakeFetch });
   sent = null;
-  assert.strictEqual(await ad.handle(plain, { fetch: fakeFetch }), null);
+  // 9/12: a plain message (no ad) - someone the bot already knows, or a member, is not a lead
+  assert.strictEqual(await ad.handle(plain, { fetch: fakeFetch, seenBefore: () => true, memberPhones: async () => new Set() }), null);
+  assert.strictEqual(await ad.handle(plain, { fetch: fakeFetch, seenBefore: () => false, memberPhones: async () => new Set(["541234567"]) }), null);
+  assert.strictEqual(await ad.handle(plain, { fetch: fakeFetch, seenBefore: () => false, memberPhones: async () => { throw new Error("down"); } }), null);
   assert.strictEqual(sent, null);
+  // ... someone new is a lead, source וואטסאפ, no delayed hello
+  const d = await ad.handle(plain, { fetch: fakeFetch, seenBefore: () => false, memberPhones: async () => new Set(["549990000"]) });
+  assert.strictEqual(d.direct, true);
+  assert.strictEqual(sent.body.lead_id, "wa-direct-wamid.X2");
+  assert.strictEqual(sent.body.source, "וואטסאפ");
+  assert.strictEqual(sent.body.form_name, "וואטסאפ - פנייה ישירה");
+  sent = null;
 
   // Nadav answered 972541234567 from his phone 5 minutes in; 972549990000 heard nothing
   const delivery = { forPhone: (p) => (String(p).endsWith("541234567") ? [{ at: "2026-12-07T08:05:00.000Z" }, { at: "2026-12-01T08:00:00.000Z" }] : [{ at: "2026-12-01T08:00:00.000Z" }]) };
