@@ -320,6 +320,22 @@ if (!store.getSettings().adLeadHelloRestoredAt) {
   console.log(`Ad-lead hello restored. Now on: [${store.getSettings().enabledAutomations.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}].`);
 }
 
+// 13/12, Nadav marked a lead lost and expected the goodbye: "ליד אבוד" on, sent
+// without approval like the status change. Once per disk. Its first run is silent,
+// so leads already marked lost before this boot get nothing.
+if (!store.getSettings().lostLeadOnAt) {
+  const LOST = "ליד אבוד";
+  const en = store.getSettings().enabledAutomations || [];
+  if (!en.includes(LOST)) {
+    store.setSetting("enabledAutomations", en.concat(LOST));
+    arboxMonitor.armSilentRun(LOST);
+  }
+  const au = store.getSettings().autoApproveAutomations || [];
+  if (!au.includes(LOST)) store.setSetting("autoApproveAutomations", au.concat(LOST));
+  store.setSetting("lostLeadOnAt", new Date().toISOString());
+  console.log(`Lost-lead goodbye on. Now on: [${store.getSettings().enabledAutomations.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}].`);
+}
+
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
 // not fire a month of backlog at once. Set it for one deploy, then remove it.
