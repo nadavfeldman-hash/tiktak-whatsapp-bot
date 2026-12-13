@@ -308,6 +308,18 @@ if (!store.getSettings().leadAutomationsAppliedAt) {
   console.log(`Lead automations applied. Was on: [${before.join(", ")}]. Now on: [${next.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}]. Panel do-not-send list: ${arboxMonitor.locallySilenced().length} people.`);
 }
 
+// 13/12, Nadav: the WhatsApp-ad hello back on, as it was before the block above
+// switched it off (on, sent without approval). Once per disk, like the block above.
+if (!store.getSettings().adLeadHelloRestoredAt) {
+  const AD = "פנייה ממודעת וואטסאפ";
+  const en = store.getSettings().enabledAutomations || [];
+  if (!en.includes(AD)) store.setSetting("enabledAutomations", en.concat(AD));
+  const au = store.getSettings().autoApproveAutomations || [];
+  if (!au.includes(AD)) store.setSetting("autoApproveAutomations", au.concat(AD));
+  store.setSetting("adLeadHelloRestoredAt", new Date().toISOString());
+  console.log(`Ad-lead hello restored. Now on: [${store.getSettings().enabledAutomations.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}].`);
+}
+
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
 // not fire a month of backlog at once. Set it for one deploy, then remove it.
