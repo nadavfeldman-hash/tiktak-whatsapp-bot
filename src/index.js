@@ -344,6 +344,29 @@ if (!store.getSettings().yaelStage2SentAt) {
   console.log(`Yael stage-2 message: ${r ? "queued" : "not queued (a guard stopped it)"}.`);
 }
 
+// 13/12 diagnostic, read-only, sends nothing: Nadav moved מיכל, פרי and עידית and the status job saw no move.
+// Logs what the bot can see of them so the cause is a fact, not a guess. Runs once per disk.
+async function diagnoseMissedStatusMovesOnce() {
+  if (store.getSettings().statusDiag1At) return;
+  try {
+    const a = require("./arbox");
+    const all = await a.getAllLostLeads().then(async (lost) => ({ lost, inProcess: (await a.getReport("leadsInProcessReport")).data || [] }));
+    const snap = store.getArboxState().leadStatusSnapshot || {};
+    const rows = [...all.inProcess.map((l) => ({ ...l, list: "בתהליך" })), ...all.lost.map((l) => ({ ...l, list: "אבוד" }))];
+    const byStatus = {};
+    for (const l of all.inProcess) byStatus[l.lead_status] = (byStatus[l.lead_status] || 0) + 1;
+    console.log(`Status diag: in-process ${all.inProcess.length}, lost ${all.lost.length}, snapshot ${Object.keys(snap).length}. Statuses: ${JSON.stringify(byStatus)}`);
+    const hits = rows.filter((l) => /מיכל|פרי|עידית/.test(Object.values(l).filter((v) => typeof v === "string").join(" ")));
+    for (const l of hits) {
+      console.log(`Status diag: ${l.first_name || ""} ${l.last_name || ""} | list=${l.list} | status=${l.lead_status} | snapshot=${snap[l.user_id]} | phone=${l.phone ? "…" + String(l.phone).slice(-4) : "none"} | keys=${Object.keys(l).join(",")}`);
+    }
+    if (!hits.length) console.log("Status diag: none of מיכל/פרי/עידית is in what the bot reads.");
+    store.setSetting("statusDiag1At", new Date().toISOString());
+  } catch (e) {
+    console.log(`Status diag failed: ${e.message.slice(0, 80)}`);
+  }
+}
+
 // 13/12: Nadav asked to send Revital (marked lost while "ליד אבוד" was still off) the lost-lead goodbye.
 // Runs once per disk, only after the start-up rehearsal is over (the rehearsal swallows anything queued
 // while it runs). Sends only if exactly one lost lead matches her name.
@@ -388,6 +411,7 @@ function startAfterRehearsal() {
     .finally(() => {
       arboxMonitor.startMonitoring();
       sendRevitalGoodbyeOnce().catch((e) => console.error("Revital goodbye error:", e.message));
+      diagnoseMissedStatusMovesOnce();
     });
 }
 
