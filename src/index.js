@@ -285,6 +285,29 @@ app.listen(port, () => console.log(`WhatsApp bot listening on port ${port}`));
 // WhatsApp-ad leads: the delayed hello, only to someone nobody wrote back to (src/adLeads.js)
 require("./adLeads").start();
 
+// Lead messages on (13/12): Nadav asked for the lead messages on,
+// and only those - nothing to members. Applied once per disk (the marker below),
+// so a later switch in the panel is never undone by a deploy.
+//   on:  "ליד חדש", "שינוי סטטוס ליד", both sent without approval
+//   off: every member-facing automation
+//   kept as they were: "תשובה בשיחה" (queues for approval only) and "עדכון למאמן" (coaches)
+// Turning one on re-arms its silent first run, so no backlog goes out.
+if (!store.getSettings().leadAutomationsAppliedAt) {
+  const LEADS = ["ליד חדש", "שינוי סטטוס ליד"];
+  const KEEP = ["תשובה בשיחה", "עדכון למאמן"];
+  const before = store.getSettings().enabledAutomations || [];
+  const next = before.filter((n) => KEEP.includes(n));
+  for (const n of LEADS) {
+    next.push(n);
+    if (!before.includes(n)) arboxMonitor.armSilentRun(n);
+  }
+  store.setSetting("enabledAutomations", next);
+  const auto = store.getSettings().autoApproveAutomations || [];
+  store.setSetting("autoApproveAutomations", auto.filter((n) => LEADS.includes(n) || KEEP.includes(n)).concat(LEADS.filter((n) => !auto.includes(n))));
+  store.setSetting("leadAutomationsAppliedAt", new Date().toISOString());
+  console.log(`Lead automations applied. Was on: [${before.join(", ")}]. Now on: [${next.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}]. Panel do-not-send list: ${arboxMonitor.locallySilenced().length} people.`);
+}
+
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
 // not fire a month of backlog at once. Set it for one deploy, then remove it.
