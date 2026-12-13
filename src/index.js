@@ -344,6 +344,30 @@ if (!store.getSettings().yaelStage2SentAt) {
   console.log(`Yael stage-2 message: ${r ? "queued" : "not queued (a guard stopped it)"}.`);
 }
 
+// 13/12: Nadav asked to send Revital (marked lost while "ליד אבוד" was still off) the lost-lead goodbye.
+// Finds her among the lost leads by name and sends only if exactly one matches. Runs once per disk.
+if (!store.getSettings().revitalGoodbyeSentAt) {
+  (async () => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const lost = await require("./arbox").getAllLostLeads();
+        const hits = lost.filter((l) => /רויטל|revital/i.test(Object.values(l).filter((v) => typeof v === "string").join(" ")));
+        store.setSetting("revitalGoodbyeSentAt", new Date().toISOString());
+        if (hits.length !== 1 || !hits[0].phone) {
+          console.log(`Revital goodbye: not sent, ${hits.length} matches among lost leads.`);
+          return;
+        }
+        const r = arboxMonitor.queueMessage(hits[0].phone.replace(/\D/g, ""), "lost_lead_goodbye_v2", ["רויטל"], { deliberate: true });
+        console.log(`Revital goodbye: ${r ? "queued" : "not queued (a guard stopped it)"}.`);
+        return;
+      } catch (e) {
+        console.log(`Revital goodbye: lookup failed (${e.message.slice(0, 60)}), try ${attempt}/3.`);
+        await new Promise((res) => setTimeout(res, 20000));
+      }
+    }
+  })();
+}
+
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
 // not fire a month of backlog at once. Set it for one deploy, then remove it.
