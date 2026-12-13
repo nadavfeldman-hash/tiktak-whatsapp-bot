@@ -1957,6 +1957,7 @@ function startMonitoring(tickMs = TICK_MS) {
 }
 
 module.exports = {
+  queueMessage,
   lastRun,
   armSilentRun,
   silentRunDone,

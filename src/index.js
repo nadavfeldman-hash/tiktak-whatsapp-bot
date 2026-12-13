@@ -336,6 +336,14 @@ if (!store.getSettings().lostLeadOnAt) {
   console.log(`Lost-lead goodbye on. Now on: [${store.getSettings().enabledAutomations.join(", ")}]. Sent without approval: [${store.getSettings().autoApproveAutomations.join(", ")}].`);
 }
 
+// 13/12, Nadav asked by name: Yael (status "ללא מענה 2" since 6/12) gets that stage's
+// message now. One message, one person, once per disk. Nobody else.
+if (!store.getSettings().yaelStage2SentAt) {
+  store.setSetting("yaelStage2SentAt", new Date().toISOString());
+  const r = arboxMonitor.queueMessage("972543114965", "lead_no_response_2_v2", ["יעל"], { deliberate: true });
+  console.log(`Yael stage-2 message: ${r ? "queued" : "not queued (a guard stopped it)"}.`);
+}
+
 // SEED_AUTOMATIONS=true marks everything currently outstanding as already
 // handled - silently, sending nothing - so that switching automations on does
 // not fire a month of backlog at once. Set it for one deploy, then remove it.
