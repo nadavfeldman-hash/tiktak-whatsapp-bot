@@ -307,7 +307,7 @@ async function send() {
       try {
         // Replies in chat are held too. The rule is about when a customer is
         // written to, not about which mechanism the words travel through.
-        const quiet = require("./quiet-hours").holdReason();
+        const quiet = require("./quiet-hours").holdReason(undefined, { automation: m.automation || item.automation });
         if (quiet) {
           blocked = true;
           console.log(`Holding reply to ${m.to}: ${quiet}`);

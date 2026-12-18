@@ -50,7 +50,10 @@ function festivalOn(date) {
 }
 
 // Returns the reason to hold, or null when it is fine to send.
-function holdReason(now = new Date()) {
+// opts.automation: 18/12 Nadav - leads that came in over Shabbat get the new-lead message on Saturday night,
+// 21:00-22:00, instead of waiting until Sunday 08:00. Only the "ליד חדש" automation, nothing else.
+const MOTZASH_LEAD_AUTOMATION = "ליד חדש";
+function holdReason(now = new Date(), opts = {}) {
   const day = now.getDay(); // 5 = Friday, 6 = Saturday
   const hour = now.getHours();
 
@@ -67,6 +70,7 @@ function holdReason(now = new Date()) {
 
   if (day === 6 && hour < SHABBAT_END_SATURDAY_HOUR) return "שבת";
   if (day === 5 && hour >= SHABBAT_START_FRIDAY_HOUR) return "שבת";
+  if (day === 6 && hour === SHABBAT_END_SATURDAY_HOUR && opts.automation === MOTZASH_LEAD_AUTOMATION) return null;
   if (hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR) return "שעות לילה";
   return null;
 }
