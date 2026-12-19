@@ -50,9 +50,11 @@ function festivalOn(date) {
 }
 
 // Returns the reason to hold, or null when it is fine to send.
-// opts.automation: 18/12 Nadav - leads that came in over Shabbat get the new-lead message on Saturday night,
-// 21:00-22:00, instead of waiting until Sunday 08:00. Only the "ליד חדש" automation, nothing else.
+// opts.automation: 18/12 Nadav - leads that came in over Shabbat get the new-lead message on Saturday night
+// instead of waiting until Sunday 08:00. 19/12 he moved it to 18:00 (Shabbat ends ~17:20 in December,
+// later in summer - the Shabbat rule above still holds until 21:00 for everything else). Only "ליד חדש".
 const MOTZASH_LEAD_AUTOMATION = "ליד חדש";
+const MOTZASH_LEAD_FROM_HOUR = 18;
 function holdReason(now = new Date(), opts = {}) {
   const day = now.getDay(); // 5 = Friday, 6 = Saturday
   const hour = now.getHours();
@@ -68,9 +70,12 @@ function holdReason(now = new Date(), opts = {}) {
   const eve = festivalOn(tomorrow);
   if (eve && hour >= SHABBAT_START_FRIDAY_HOUR) return `ערב ${eve}`;
 
+  // 18:00 only in Nov-Feb, when Shabbat is surely over by then (latest ~17:55 at end of Feb); other months 21:00.
+  const month = now.getMonth() + 1;
+  const leadFrom = [11, 12, 1, 2].includes(month) ? MOTZASH_LEAD_FROM_HOUR : SHABBAT_END_SATURDAY_HOUR;
+  if (day === 6 && hour >= leadFrom && hour < 22 && opts.automation === MOTZASH_LEAD_AUTOMATION) return null;
   if (day === 6 && hour < SHABBAT_END_SATURDAY_HOUR) return "שבת";
   if (day === 5 && hour >= SHABBAT_START_FRIDAY_HOUR) return "שבת";
-  if (day === 6 && hour === SHABBAT_END_SATURDAY_HOUR && opts.automation === MOTZASH_LEAD_AUTOMATION) return null;
   if (hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR) return "שעות לילה";
   return null;
 }
