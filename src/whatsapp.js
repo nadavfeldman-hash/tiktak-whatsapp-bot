@@ -158,7 +158,7 @@ async function sendTemplate(to, templateName, params = [], options = {}) {
   //
   // No exception, not even a broadcast - a broadcast is the worst case of all,
   // since it would reach everybody at once.
-  const quiet = require("./quiet-hours").holdReason();
+  const quiet = require("./quiet-hours").holdReason(undefined, { automation: options.automation });
   if (quiet) {
     console.log(`Holding ${templateName} to ${to}: ${quiet}`);
     return null;

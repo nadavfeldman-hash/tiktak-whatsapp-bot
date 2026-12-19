@@ -318,7 +318,7 @@ async function send() {
             ? await whatsapp.sendText(m.to, m.body)
             : appOnly(m.template)
               ? await viaApp(m, item)
-              : await whatsapp.sendTemplate(m.to, m.template, m.params, { deliberate: true });
+              : await whatsapp.sendTemplate(m.to, m.template, m.params, { deliberate: true, automation: m.automation || item.automation });
         if (res) {
           sent++;
           delivered++;
