@@ -400,7 +400,9 @@ function customerAutomationsEnabled() {
 }
 
 function leadAlertParams(lead) {
-  const name = [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "(ללא שם)";
+  let name = [lead.first_name, lead.last_name].filter(Boolean).join(" ") || "(ללא שם)";
+  // 21/12: personal-training form leads are Nadav's own clients - the alert says so, since he calls them himself.
+  if (lead.source === "אימון אישי") name += " - אימון אישי ₪99";
   const phone = lead.phone || "לא צוין טלפון";
   return [name, phone];
 }
@@ -444,7 +446,8 @@ async function checkNewLeads() {
     // just been written to by hand.
     // 6/12: someone who wrote in from a WhatsApp ad gets no template here - src/adLeads.js waits and
     // writes only if nobody (Nadav included) answered them.
-    if (customerAutomationsEnabled() && lead.phone && isAfterGoLive(lead.created_time) && lead.source !== "וואטסאפ") {
+    // 21/12: a personal-training lead ("אימון אישי") gets no template either - Nadav handles them himself.
+    if (customerAutomationsEnabled() && lead.phone && isAfterGoLive(lead.created_time) && lead.source !== "וואטסאפ" && lead.source !== "אימון אישי") {
       try {
         await queueMessage(lead.phone.replace("+", ""), "new_lead_details_request_v3", [
           lead.first_name || "",
