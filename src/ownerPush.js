@@ -28,7 +28,7 @@ async function push(title, body) {
     const r = await fetch(`${arbox.LEAGUE_URL()}/api/hooks/push`, {
       method: "POST",
       headers: arbox.leagueHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ phone, title, body }),
+      body: JSON.stringify({ owner: true, title, body }),
       signal: AbortSignal.timeout(20000),
     });
     const j = r.ok ? await r.json() : {};
