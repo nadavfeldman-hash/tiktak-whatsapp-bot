@@ -293,7 +293,8 @@ async function viaApp(m, item) {
 async function send() {
   const whatsapp = require("./whatsapp");
   const data = read();
-  const due = data.items.filter((i) => i.status === "approved");
+  // After a real error the item rests for five minutes - retrying a blocked number every ten seconds helps nobody.
+  const due = data.items.filter((i) => i.status === "approved" && !(i.retryAfter && Date.now() < new Date(i.retryAfter).getTime()));
   if (due.length === 0) return { sent: 0 };
 
   let sent = 0;
@@ -322,6 +323,7 @@ async function send() {
         if (res) {
           sent++;
           delivered++;
+          if (!res.app) await require("./ownerPush").sendWorked();
         } else {
           // The sender declined: the fuse has cut the power, or shadow mode is
           // on. Neither means "never send this" - they mean "not now".
@@ -331,6 +333,9 @@ async function send() {
       } catch (e) {
         blocked = true;
         item.lastError = e.message;
+        item.realFailures = (item.realFailures || 0) + 1;
+        item.retryAfter = new Date(Date.now() + 5 * 60000).toISOString();
+        await require("./ownerPush").sendFailed({ who: item.personName || m.personName || m.to, error: e.message });
         console.error(`Outbox: failed to send to ${m.to}:`, e.message);
       }
     }
@@ -353,7 +358,10 @@ async function send() {
       // surviving two attempts (20s) is reported once, so it shows up the same
       // place every other automation failure does - 2026-11-02, Nadav caught
       // this by name only because he happened to ask about one specific person.
-      if (item.lastError && item.attempts === 2) {
+      // Counted on real errors only: attempts also counts every quiet-hours hold, so a message that waited the night
+      // was at thousands of attempts by morning and this line never fired (23/12).
+      if (item.lastError && item.realFailures === 2 && item.reportedFailure !== true) {
+        item.reportedFailure = true;
         require("./events").failure(
           item.automation,
           `${item.personName || item.to} לא נשלח (${item.lastError.slice(0, 80)}) - תקוע בתור`
@@ -375,7 +383,10 @@ async function send() {
     // ones that did not, so a stuck message is visible rather than merely quiet.
     if (!after) return i;
     if (after.status === "sent") return after;
-    if (after.attempts) return { ...i, attempts: after.attempts, lastAttemptAt: after.lastAttemptAt };
+    if (after.attempts) return {
+      ...i, attempts: after.attempts, lastAttemptAt: after.lastAttemptAt,
+      ...(after.lastError ? { lastError: after.lastError, realFailures: after.realFailures, retryAfter: after.retryAfter, reportedFailure: after.reportedFailure } : {}),
+    };
     return i;
   });
   write(fresh);

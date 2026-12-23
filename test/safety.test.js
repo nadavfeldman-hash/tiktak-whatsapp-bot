@@ -959,6 +959,43 @@ test("even a huge queue sends nothing on its own", async () => {
   assert.strictEqual(sentCount, 0, "the worst case is now a long list on a screen, not 465 messages");
 });
 
+test("a blocked WhatsApp number buzzes Nadav in the app once, rests, and says when it is back", async () => {
+  reset();
+  clearOutbox();
+  process.env.ADMIN_PHONE = "972500000000";
+  const real = global.fetch;
+  const pushes = [];
+  let waCalls = 0, blocked = true;
+  global.fetch = async (url, o) => {
+    if (String(url).includes("/api/hooks/push")) { pushes.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ found: true, tokens: 1, sent: 1 }) }; }
+    waCalls++;
+    return blocked
+      ? { ok: false, status: 403, text: async () => '{"error":"This number is blocked due to lack of payment on client side."}' }
+      : { ok: true, status: 200, text: async () => "", json: async () => ({}) };
+  };
+  try {
+    const a = outbox.propose({ to: "972511111111", template: "lost_lead_goodbye_v2", params: ["x"], personName: "בדיקה" });
+    outbox.approve([a.id]);
+    await outbox.send();
+    await outbox.send();
+    assert.strictEqual(waCalls, 1, "a blocked number is not hammered");
+    assert.strictEqual(pushes.length, 1);
+    assert.ok(/היתרה/.test(pushes[0].body) && /בדיקה/.test(pushes[0].body));
+    const f = path.join(tmp, "outbox.json");
+    const d = JSON.parse(fs.readFileSync(f, "utf8"));
+    d.items.forEach((i) => delete i.retryAfter);
+    fs.writeFileSync(f, JSON.stringify(d));
+    blocked = false;
+    await outbox.send();
+    assert.strictEqual(pushes.length, 2, "and he hears when it is back");
+    assert.strictEqual(outbox.waitingToSend().length ?? outbox.waitingToSend(), 0);
+  } finally {
+    global.fetch = real;
+    delete process.env.ADMIN_PHONE;
+    clearOutbox();
+  }
+});
+
 // ---------------------------------------------------------------------------
 
 (async () => {

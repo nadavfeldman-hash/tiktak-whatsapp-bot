@@ -438,7 +438,17 @@ async function checkNewLeads() {
   for (const lead of newLeads) {
     seen.add(leadKey(lead));
     if (seedOnly) continue; // don't spam alerts for existing history
-    await whatsapp.sendOwnerTemplate(ADMIN_PHONE, "owner_new_lead_alert", leadAlertParams(lead));
+    // 23/12: a blocked number made this throw, the whole check stopped here, and the lead was never even queued.
+    // The alert failing must not cost the lead their welcome - and the lead reaches Nadav through the app instead.
+    try {
+      await whatsapp.sendOwnerTemplate(ADMIN_PHONE, "owner_new_lead_alert", leadAlertParams(lead));
+    } catch (e) {
+      console.error("Owner lead alert failed:", e.message);
+      const who = [lead.first_name, lead.last_name].filter(Boolean).join(" ") || lead.full_name || "ליד חדש";
+      const ownerPush = require("./ownerPush");
+      await ownerPush.push("ליד חדש", `${who} ${lead.phone || ""} - הוואטסאפ חסום, תכתוב לו מהטלפון`);
+      await ownerPush.sendFailed({ who, error: e.message });
+    }
 
     // Same go-live rule as every other automation: only leads created after we
     // switched on get an automatic welcome. Without this, turning automations on
