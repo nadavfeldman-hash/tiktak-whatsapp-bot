@@ -341,6 +341,15 @@ router.post("/outbox/reject", express.urlencoded({ extended: false }), requireAu
   res.redirect(`/admin/dashboard?rejected=${n}#outbox`);
 });
 
+// 23/12: 360dialog -> Kapso (src/whatsapp.js kapsoConfig). Answers with the provider only, never the key.
+router.post("/wa-provider", express.urlencoded({ extended: false }), requireAuth, (req, res) => {
+  const cur = store.getSettings().kapso || {};
+  const b = req.body || {};
+  if (b.provider && !["kapso", "360dialog"].includes(b.provider)) return res.status(400).json({ error: "bad_provider" });
+  store.setSetting("kapso", { provider: b.provider || cur.provider, key: b.key || cur.key, phoneId: b.phoneId || cur.phoneId });
+  res.json({ provider: require("./whatsapp").provider() });
+});
+
 router.post("/outbox/reject-all", requireAuth, (req, res) => {
   const n = require("./outbox").rejectAllPending();
   res.redirect(`/admin/dashboard?rejected=${n}#outbox`);

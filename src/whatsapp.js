@@ -18,8 +18,19 @@ function shadowMode() {
 // It is used only when WA_PROVIDER=kapso AND both Kapso variables are set; until
 // then nothing changes. D360_API_KEY stays set either way: it is also the shared
 // key the bot shows our server (x-bot-key, src/arbox.js).
+// 23/12: the switch lives in the bot's own settings (POST /admin/wa-provider), so it can be flipped either way
+// without a deploy and the key never sits in the hosting panel. The env variables still work and win.
+function kapsoConfig() {
+  const s = require("./store").getSettings().kapso || {};
+  return {
+    on: (process.env.WA_PROVIDER || s.provider) === "kapso",
+    key: process.env.KAPSO_API_KEY || s.key || "",
+    phoneId: process.env.KAPSO_PHONE_NUMBER_ID || s.phoneId || "",
+  };
+}
 function useKapso() {
-  return process.env.WA_PROVIDER === "kapso" && Boolean(process.env.KAPSO_API_KEY && process.env.KAPSO_PHONE_NUMBER_ID);
+  const k = kapsoConfig();
+  return k.on && Boolean(k.key && k.phoneId);
 }
 
 function useD360() {
@@ -31,13 +42,13 @@ function provider() {
 }
 
 function apiUrl() {
-  if (useKapso()) return `https://api.kapso.ai/meta/whatsapp/v24.0/${process.env.KAPSO_PHONE_NUMBER_ID}/messages`;
+  if (useKapso()) return `https://api.kapso.ai/meta/whatsapp/v24.0/${kapsoConfig().phoneId}/messages`;
   if (useD360()) return "https://waba-v2.360dialog.io/messages";
   return `https://graph.facebook.com/${GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
 }
 
 function authHeaders() {
-  if (useKapso()) return { "X-API-Key": process.env.KAPSO_API_KEY };
+  if (useKapso()) return { "X-API-Key": kapsoConfig().key };
   if (useD360()) return { "D360-API-KEY": process.env.D360_API_KEY };
   return { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` };
 }
