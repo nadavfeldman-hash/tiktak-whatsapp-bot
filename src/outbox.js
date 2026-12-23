@@ -394,11 +394,30 @@ async function send() {
   return { sent };
 }
 
+// Something else already went from our number to this person after the message was queued.
+function writtenByHandSince(item) {
+  try {
+    const since = new Date(item.proposedAt).getTime();
+    return require("./delivery").forPhone(item.to).some((m) => new Date(m.at).getTime() > since && !m.label);
+  } catch { return false; }
+}
+
 // Drops expired proposals so the queue reflects what is still worth doing.
 function sweep() {
   const data = read();
   let n = 0;
   for (const item of data.items) {
+    // 23/12: WhatsApp may stay blocked for weeks. An approved message that keeps failing must not burst out the day
+    // it opens: it is dropped after the same 36 hours, or as soon as Nadav wrote to that person himself.
+    if (item.status === "approved" && item.realFailures) {
+      const byHand = writtenByHandSince(item);
+      if (byHand || isExpired(item)) {
+        item.status = byHand ? "rejected" : "expired";
+        item.decidedAt = new Date().toISOString();
+        n++;
+        continue;
+      }
+    }
     if ((item.status === "pending" || item.status === "held") && isExpired(item)) {
       item.status = "expired";
       n++;
