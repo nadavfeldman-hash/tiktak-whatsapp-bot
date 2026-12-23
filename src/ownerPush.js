@@ -42,8 +42,8 @@ async function push(title, body) {
 
 function reasonOf(error) {
   const e = String(error || "");
-  if (/lack of payment|balance|credit/i.test(e)) return "נגמרה היתרה או שהתשלום נכשל. צריך לטעון.";
-  if (/\b40[13]\b/.test(e)) return "החיבור לוואטסאפ נחסם או נותק.";
+  if (/lack of payment|balance|credit|billing|funding/i.test(e)) return "נגמרה היתרה או שהתשלום נכשל. צריך לטעון.";
+  if (/\b40[123]\b/.test(e)) return "החיבור לוואטסאפ נחסם או נותק.";
   return "וואטסאפ מחזיר שגיאה.";
 }
 
@@ -54,7 +54,7 @@ async function sendFailed({ who = "", error = "" } = {}) {
   s.lastError = String(error).slice(0, 200);
   if (who && !s.people.includes(who)) s.people = s.people.concat(who).slice(-20);
   // A block (401/403) will not fix itself; anything else gets three tries before it is worth a buzz.
-  const real = /\b40[13]\b/.test(s.lastError) || s.failures >= 3;
+  const real = /\b40[123]\b/.test(s.lastError) || s.failures >= 3;
   const due = !s.alertedAt || Date.now() - new Date(s.alertedAt).getTime() > REPEAT_MS;
   // A push that did not leave is tried again, but not every ten seconds.
   const cool = !s.triedAt || Date.now() - new Date(s.triedAt).getTime() > 5 * 60000;
