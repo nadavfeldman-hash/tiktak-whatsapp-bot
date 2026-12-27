@@ -184,6 +184,9 @@ app.post("/webhook", async (req, res) => {
     // (src/adLeads.js). Not awaited - the rest of the webhook must not wait on the league server.
     require("./adLeads").handle(req.body).catch((e) => console.error("[ad-lead]", e.message));
 
+    // who answered / who was written to, for the retention messages (src/leagueActivity.js). Not awaited.
+    require("./leagueActivity").handle(req.body).catch((e) => console.error("[league-activity]", e.message));
+
     incoming = whatsapp.extractIncomingText(req.body);
     if (!incoming) return; // status update or other non-message event
 
@@ -284,6 +287,7 @@ const port = process.env.PORT || 3000;
 app.listen(port, () => console.log(`WhatsApp bot listening on port ${port}`));
 // WhatsApp-ad leads: the delayed hello, only to someone nobody wrote back to (src/adLeads.js)
 require("./adLeads").start();
+require("./leagueActivity").start();
 
 // Lead messages on (13/12): Nadav asked for the lead messages on,
 // and only those - nothing to members. Applied once per disk (the marker below),
