@@ -36,6 +36,9 @@ function hoursSince(iso) {
 
 // An automation is only "silent" if it is switched on. One nobody turned on is
 // not broken, it is off, and saying otherwise trains people to ignore warnings.
+// 28/12/2026: our server restarts for about a minute on every update, and that alone reached Nadav's phone as
+// four "failed" lines. A check is reported only once it has been failing for five minutes in a row.
+const FAILING_GRACE_MS = 5 * 60 * 1000;
 function silentAutomations(monitor) {
   const enabled = store.getSettings().enabledAutomations || [];
   const out = [];
@@ -45,7 +48,7 @@ function silentAutomations(monitor) {
     // Never having run at all is the worst case, not an excuse to say nothing.
     if (!run || hoursSince(run.at) > limit) {
       out.push({ name, lastRun: run ? run.at : null, hours: run ? Math.round(hoursSince(run.at)) : null });
-    } else if (run.ok === false) {
+    } else if (run.ok === false && !(run.failingSince && Date.now() - new Date(run.failingSince).getTime() < FAILING_GRACE_MS)) {
       out.push({ name, failing: run.error });
     }
   }

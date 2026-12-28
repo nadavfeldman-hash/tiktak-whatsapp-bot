@@ -1963,7 +1963,9 @@ function startMonitoring(tickMs = TICK_MS) {
         } catch (e) {
           // Errors used to disappear into a .catch that printed to a console
           // nobody reads, so a dead automation looked exactly like a quiet one.
-          lastRun[job.name] = { ok: false, error: e.message, at: new Date().toISOString() };
+          const was = lastRun[job.name];
+          const nowIso = new Date().toISOString();
+          lastRun[job.name] = { ok: false, error: e.message, at: nowIso, failingSince: (was && was.ok === false && was.failingSince) || nowIso };
           events.failure(job.name, e.message);
         }
       }
