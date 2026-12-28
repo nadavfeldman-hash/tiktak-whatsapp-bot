@@ -936,6 +936,18 @@ async function checkTrialBookings() {
   }
 }
 
+// 28/12/2026: the confirmation goes out the moment a trial is booked, so somebody who books for the same day
+// would get it and the reminder a minute apart. The reminder waits three hours after the booking, and never
+// goes out once the class has started.
+const TRIAL_REMINDER_GAP_MS = 3 * 60 * 60 * 1000;
+function trialReminderDue(session, reg, now = new Date()) {
+  const at = (x) => new Date(String(x || "").replace(" ", "T"));
+  const booked = at(reg.booking_time);
+  const starts = at(`${session.date}T${String(session.start_time || "").slice(0, 5)}:00`);
+  if (!isNaN(starts) && now >= starts) return false;
+  return isNaN(booked) || now - booked >= TRIAL_REMINDER_GAP_MS;
+}
+
 async function checkTrialReminders() {
   if (!customerAutomationsEnabled() || !process.env.ARBOX_API_KEY) return;
   if (!watching("תזכורת אימון ניסיון")) return;
@@ -958,6 +970,7 @@ async function checkTrialReminders() {
       const key = `${session.schedule_id}:${reg.user_id}`;
       if (sentKeys.has(key)) continue;
       if (!reg.phone) continue;
+      if (!trialReminderDue(session, reg)) continue;
       // The evening-before message carries the full briefing (what to bring,
       // the Waze address); on the day itself it's just a short nudge.
       const template =
@@ -1970,6 +1983,7 @@ function startMonitoring(tickMs = TICK_MS) {
 }
 
 module.exports = {
+  trialReminderDue,
   queueMessage,
   lastRun,
   armSilentRun,
