@@ -60,6 +60,19 @@ function queueReply(to, body, incomingText) {
   console.log(`Reply to ${to} queued for approval, not sent.`);
 }
 
+// The league server's nightly backup takes this bot's disk along (30/12). Guarded by the key both sides already hold.
+app.get("/backup-data", (req, res) => {
+  const crypto = require("crypto"), fs = require("fs"), path = require("path");
+  const got = Buffer.from(String(req.get("x-bot-key") || "")), mine = Buffer.from(String(process.env.D360_API_KEY || ""));
+  if (!mine.length || got.length !== mine.length || !crypto.timingSafeEqual(got, mine)) return res.status(401).json({ error: "unauthorized" });
+  const files = {};
+  for (const f of fs.readdirSync(store.dataDir)) {
+    const p = path.join(store.dataDir, f);
+    if (/\.json$/.test(f) && fs.statSync(p).isFile()) files[f] = fs.readFileSync(p, "utf8");
+  }
+  res.set("Cache-Control", "no-store").json({ files });
+});
+
 app.get("/status", (req, res) => {
   const override = process.env.ENABLE_CUSTOMER_AUTOMATIONS;
   res.json({
